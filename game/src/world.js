@@ -95,7 +95,7 @@ export function createWorld(seed) {
     stepWeather(state, dt);
     // Surviving a day pays only if the keeper actually lived it — gathering,
     // building or driving a hound off. Zero input over a full cycle earns 0
-    // (v1 paid the day-rollover 100 to a keeper who never moved).
+    // (paying the day-rollover 100 to a keeper who never moved was wrong).
     if (state.day !== wasDay) {
       state.daysSurvived = state.day - 1;
       if (state.gathered > 0 || state.built > 0 || state.drivenOff > 0) state.score += SCORE.day;

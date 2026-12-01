@@ -287,18 +287,31 @@ export function createRenderer(canvas) {
     if (state.weather.rain > 0.05) {
       // Squall streaks: bright, long and dense — weather must survive
       // downsampling to a thumbnail, especially against the night wash.
-      ctx.strokeStyle = `rgba(215,235,250,${0.88 * state.weather.rain})`; ctx.lineWidth = 2.6;
+      // Drop positions come from a deterministic integer hash, not a
+      // linear stride: strides chain into rigid diagonal striped bars.
+      const hash01 = (n) => {
+        let h = Math.imul(n | 0, 2654435761);
+        h ^= h >>> 15; h = Math.imul(h, 2246822519); h ^= h >>> 13;
+        return (h >>> 0) / 4294967296;
+      };
       const t = state.elapsed;
+      ctx.lineWidth = 2.6;
       for (let i = 0; i < 150; i += 1) {
-        const x = (i * 131 + ((t * 620) % 1400)) % (vw + 60) - 30;
-        const y = (i * 197 + ((t * 880) % 900)) % (vh + 40) - 20;
-        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 8, y + 25); ctx.stroke();
+        const rx = hash01(i * 3 + 11), ry = hash01(i * 3 + 12), rv = hash01(i * 3 + 13);
+        const y = ((ry * (vh + 40) + t * 880) % (vh + 40)) - 20;
+        const x = ((rx * (vw + 60) - t * 180) % (vw + 60) + vw + 60) % (vw + 60) - 30;
+        const len = 19 + rv * 14;
+        ctx.strokeStyle = `rgba(215,235,250,${(0.5 + rv * 0.45) * state.weather.rain})`;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - len * 0.32, y + len); ctx.stroke();
       }
-      ctx.strokeStyle = `rgba(255,255,255,${0.5 * state.weather.rain})`; ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.6;
       for (let i = 0; i < 60; i += 1) { // a second, finer sheet near the light
-        const x = (i * 211 + ((t * 760) % 1400)) % (vw + 60) - 30;
-        const y = (i * 149 + ((t * 990) % 900)) % (vh + 40) - 20;
-        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 6, y + 18); ctx.stroke();
+        const rx = hash01(1000 + i * 3 + 11), ry = hash01(1000 + i * 3 + 12), rv = hash01(1000 + i * 3 + 13);
+        const y = ((ry * (vh + 40) + t * 990) % (vh + 40)) - 20;
+        const x = ((rx * (vw + 60) - t * 220) % (vw + 60) + vw + 60) % (vw + 60) - 30;
+        const len = 13 + rv * 11;
+        ctx.strokeStyle = `rgba(255,255,255,${(0.28 + rv * 0.3) * state.weather.rain})`;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - len * 0.32, y + len); ctx.stroke();
       }
       if (state.weather.rain > 0.4) { ctx.fillStyle = `rgba(30,50,70,${(state.weather.rain - 0.4) * 0.22})`; ctx.fillRect(0, 0, vw, vh); }
     }
@@ -434,11 +447,18 @@ export function createRenderer(canvas) {
 
   function draw(state, screen) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#0d2733'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#0a141c'; ctx.fillRect(0, 0, canvas.width, canvas.height);
     // Per-scene camera zoom (shots set state.camZoom): a tighter frame for
     // encounters, a wider one for the dawn payoff. The HUD never zooms.
     const zoom = state.camZoom || 1;
     const vw = VIEW.width / zoom, vh = VIEW.height / zoom;
+    // Clip world + lighting to the VIEW rectangle: the canvas can be taller
+    // than the view (letterbox), and unclipped world drawing would spill
+    // daylight colours into those strips even at night.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(view.x, view.y, VIEW.width * view.scale, VIEW.height * view.scale);
+    ctx.clip();
     ctx.setTransform(view.scale * zoom, 0, 0, view.scale * zoom, view.x, view.y);
     const cam = {
       x: Math.max(0, Math.min(WORLD.width - vw, state.player.x - vw / 2)),
@@ -446,6 +466,7 @@ export function createRenderer(canvas) {
     };
     drawWorld(state, cam, vw, vh);
     drawLighting(state, cam, vw, vh);
+    ctx.restore();
     ctx.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
     drawHud(state);
     if (screen === SCREEN_WON) { drawWonCard(state); return; }

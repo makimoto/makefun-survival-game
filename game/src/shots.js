@@ -70,7 +70,7 @@ function createPilot(state) {
       if (state.craftOpen) state.craftOpen = false;
       const f = fire();
       if (f) {
-        // Boundary encounter (v2) takes priority over holding the fire:
+        // Boundary encounter takes priority over holding the fire:
         // step OUT to the firelight's edge to meet the nearest hound, face
         // it and swing — the capture predicate only fires on a verified hit
         // or refuel banner, so this must actually connect.
@@ -88,7 +88,7 @@ function createPilot(state) {
       }
     }
     if (state.day === 2 && phaseAt(state.tod) === 'dusk') {
-      // Dusk beat (v2): no ghost preview — the keeper BUILDS a real second
+      // Dusk beat: no ghost preview — the keeper BUILDS a real second
       // campfire on the hound approach line, through the same build input
       // a player uses, while the craft strip stays open behind the action.
       state.craftOpen = true; state.recipeIndex = 0;
@@ -195,11 +195,11 @@ function createPilot(state) {
 const SCENES = {
   cover: (s) => s.day === 2 && s.tod >= 72 && s.tod <= 98 && s.banner.t > 0.4 && s.banner.text === '+BERRIES'
     && s.structures.length >= 2 && s.crabs.some((c) => Math.hypot(c.x - s.player.x, c.y - s.player.y) < 320),
-  // v2: a COMPLETED second campfire in the frame, not a ghost preview.
+  // A COMPLETED second campfire in the frame, not a ghost preview.
   craft: (s) => s.day === 2 && phaseAt(s.tod) === 'dusk' && s.craftOpen
     && s.structures.filter((x) => x.type === 'campfire').length >= 2
     && s.hounds.some((h) => { const sx = h.x - s.player.x, sy = h.y - s.player.y; return Math.abs(sx) < 460 && sy > -210 && sy < 230 && !(sy < -160 && Math.abs(sx) <= 210); }),
-  // v2: a REAL boundary encounter — a verified spear hit / drive-off /
+  // A REAL boundary encounter — a verified spear hit / drive-off /
   // emergency refuel banner still on screen, hound at the perimeter.
   night: (s) => s.day === 2 && phaseAt(s.tod) === 'night' && s.tod >= 118 && s.weather.rain > 0.35 && s.hounds.length >= 2 && s.hasSpear
     && s.banner.t > 0.9 && ['SPEAR HIT', 'HOUND DRIVEN OFF', 'FIRE FED', 'FIRE LIT AGAIN'].includes(s.banner.text)

@@ -20,8 +20,8 @@ const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
 const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
 // An explicitly supplied seed — including the numeric default — is a fixed
-// seed. Only an ABSENT seed means "a fresh island each visit" (v1 treated
-// the explicit default value itself as a wall-clock request).
+// seed. Only an ABSENT seed means "a fresh island each visit" (treating
+// the explicit default value itself as a wall-clock request was wrong).
 const hasSeedParam = params.has('seed') && Number.isInteger(seedParam);
 const seed = hasSeedParam ? seedParam : 20261201;
 
@@ -60,9 +60,9 @@ function runGame() {
 
   // One-shot presses are buffered until a simulation tick consumes them
   // exactly once: take() merges into `pending` every frame, and only the
-  // first tick of a frame spends the edges (v1 cleared the queue on frames
-  // with no tick — losing presses at high refresh — and replayed the same
-  // edges on every tick of a slow frame).
+  // first tick of a frame spends the edges (clearing the queue on frames
+  // with no tick loses presses at high refresh, and replaying the same
+  // edges on every tick of a slow frame double-fires them).
   let pending = null;
   const IDLE_EDGES = { action: false, swing: false, eat: false, build: -1, craftToggle: false, recipeDelta: 0, confirm: false, pause: false };
   function mergePending(src) {

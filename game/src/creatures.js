@@ -93,8 +93,8 @@ export function stepCreatures(state, dt) {
     if (phase !== 'night') continue;
     // Night hunt: approach to the edge of the firelight, then a legible
     // wind-up and lunge. Stop range (34) and bite range (42) agree, so a
-    // stationary exposed keeper IS bitten — v1 stopped at 44 while the
-    // bite needed <40, which made an exposed keeper untouchable.
+    // stationary exposed keeper IS bitten — an earlier stop range of 44
+    // while the bite needed <40 made an exposed keeper untouchable.
     const fireBlock = fire && Math.hypot(fire.x - h.x, fire.y - h.y) < 190;
     const speed = p.sleeping ? 30 : 96;
     if (h.lungeT > 0) { // committed lunge along the locked-in direction
