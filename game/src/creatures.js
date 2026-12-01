@@ -30,7 +30,7 @@ function spawnHound(state) {
   const d = phaseAt(state.tod) === 'dusk' ? 320 + state.random() * 60 : 560 + state.random() * 160;
   let x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d;
   if (!onIsland(x, y, 10)) { x = p.x - Math.cos(a) * d * 0.6; y = p.y - Math.sin(a) * d * 0.6; }
-  state.hounds.push({ x, y, hp: 2, state: 'stalk', t: 0, hitCd: 0, vx: 0, vy: 0 });
+  state.hounds.push({ x, y, hp: 2, state: 'stalk', t: 0, hitCd: 0, vx: 0, vy: 0, atkT: 0, lungeT: 0, lx: 0, ly: 0 });
 }
 
 export function stepCreatures(state, dt) {
@@ -67,14 +67,18 @@ export function stepCreatures(state, dt) {
     if (h.hitCd > 0) h.hitCd -= dt;
     const dx = p.x - h.x, dy = p.y - h.y;
     const d = Math.hypot(dx, dy) || 1;
-    // Spear swing: a hit inside the arc drives the hound back.
-    if (p.swing > 0.15 && h.hitCd <= 0 && d < 74) {
-      const facing = Math.atan2(p.fy, p.fx), toward = Math.atan2(dy, dx);
+    // Spear swing: a hit inside the arc drives the hound back. The cone
+    // uses the player->target vector — the same direction the spear is
+    // drawn pointing — and a fleeing hound can never be hit (or paid) twice:
+    // the drive-off award lands exactly once, on the transition to fleeing.
+    if (h.state !== 'flee' && p.swing > 0.15 && h.hitCd <= 0 && d < 78) {
+      const facing = Math.atan2(p.fy, p.fx), toward = Math.atan2(-dy, -dx);
       let diff = Math.abs(facing - toward); if (diff > Math.PI) diff = Math.PI * 2 - diff;
       if (diff < 1.25 || !state.hasSpear) {
         h.hitCd = 0.6; h.hp -= state.hasSpear ? 1 : 0;
-        if (state.hasSpear && h.hp <= 0) { h.state = 'flee'; state.drivenOff += 1; state.score += SCORE.driveOff; state.bannerFn('HOUND DRIVEN OFF', 'It melts back into the trees.'); }
-        else { h.x -= dx / d * 60; h.y -= dy / d * 60; if (state.hasSpear) state.bannerFn('SPEAR HIT', 'One more will drive it off.'); }
+        state.fx = { x: h.x, y: h.y, t: 0.55 };
+        if (state.hasSpear && h.hp <= 0 && h.state !== 'flee') { h.state = 'flee'; state.drivenOff += 1; state.score += SCORE.driveOff; state.bannerFn('HOUND DRIVEN OFF', 'It melts back into the trees.'); }
+        else { h.x -= dx / d * 60; h.y -= dy / d * 60; h.atkT = 0; h.lungeT = 0; if (state.hasSpear) state.bannerFn('SPEAR HIT', 'One more will drive it off.'); }
       }
     }
     if (h.state === 'flee') {
@@ -87,12 +91,22 @@ export function stepCreatures(state, dt) {
       continue;
     }
     if (phase !== 'night') continue;
-    // Night hunt: approach, but never cross into firelight; strike from the dark.
+    // Night hunt: approach to the edge of the firelight, then a legible
+    // wind-up and lunge. Stop range (34) and bite range (42) agree, so a
+    // stationary exposed keeper IS bitten — v1 stopped at 44 while the
+    // bite needed <40, which made an exposed keeper untouchable.
     const fireBlock = fire && Math.hypot(fire.x - h.x, fire.y - h.y) < 190;
     const speed = p.sleeping ? 30 : 96;
-    if (d > 44 && !fireBlock) { h.x += dx / d * speed * dt; h.y += dy / d * speed * dt; }
-    else if (fireBlock && d > 200) { h.x += dx / d * speed * 0.5 * dt; h.y += dy / d * speed * 0.5 * dt; }
-    if (d < 40 && !p.sleeping && p.invuln <= 0 && !fire) {
+    if (h.lungeT > 0) { // committed lunge along the locked-in direction
+      h.lungeT -= dt;
+      h.x += h.lx * 265 * dt; h.y += h.ly * 265 * dt;
+    } else if (h.atkT > 0) { // wind-up: crouched, telegraphed, barely moving
+      h.atkT -= dt;
+      if (h.atkT <= 0 && !fire && !p.sleeping) { h.lungeT = 0.26; h.lx = dx / d; h.ly = dy / d; }
+    } else if (d > 34 && !fireBlock) { h.x += dx / d * speed * dt; h.y += dy / d * speed * dt; }
+    else if (fireBlock && d > 118) { h.x += dx / d * speed * 0.5 * dt; h.y += dy / d * speed * 0.5 * dt; }
+    else if (!fireBlock && !fire && !p.sleeping && d <= 64) { h.atkT = 0.42; } // start the wind-up
+    if (d < 42 && !p.sleeping && p.invuln <= 0 && !fire) {
       p.invuln = 1.1;
       state.vitals.health = Math.max(0, state.vitals.health - 9);
       state.bannerFn('BITTEN!', 'Dusk Hound! Get to firelight — or fight.');

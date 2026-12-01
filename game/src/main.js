@@ -19,7 +19,11 @@ const MAX_FRAME = 0.25;
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
 const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : 20261201;
+// An explicitly supplied seed — including the numeric default — is a fixed
+// seed. Only an ABSENT seed means "a fresh island each visit" (v1 treated
+// the explicit default value itself as a wall-clock request).
+const hasSeedParam = params.has('seed') && Number.isInteger(seedParam);
+const seed = hasSeedParam ? seedParam : 20261201;
 
 const canvas = document.getElementById('game');
 const status = document.getElementById('status');
@@ -49,29 +53,54 @@ function runGame() {
 
   function announce(message) { status.textContent = message; }
   function startGame() {
-    world = createWorld(seed === 20261201 ? (Date.now() % 100000) : seed);
+    world = createWorld(hasSeedParam ? seed : (Date.now() % 100000));
     screen = SCREEN_PLAY;
     announce('Day 1. Gather, build, and keep to the firelight at night.');
+  }
+
+  // One-shot presses are buffered until a simulation tick consumes them
+  // exactly once: take() merges into `pending` every frame, and only the
+  // first tick of a frame spends the edges (v1 cleared the queue on frames
+  // with no tick — losing presses at high refresh — and replayed the same
+  // edges on every tick of a slow frame).
+  let pending = null;
+  const IDLE_EDGES = { action: false, swing: false, eat: false, build: -1, craftToggle: false, recipeDelta: 0, confirm: false, pause: false };
+  function mergePending(src) {
+    if (!pending) { pending = { ...src }; return; }
+    pending.mx = src.mx; pending.my = src.my;
+    pending.action = pending.action || src.action;
+    pending.swing = pending.swing || src.swing;
+    pending.eat = pending.eat || src.eat;
+    if (src.build >= 0) pending.build = src.build;
+    pending.craftToggle = pending.craftToggle || src.craftToggle;
+    pending.recipeDelta += src.recipeDelta;
+    pending.confirm = pending.confirm || src.confirm;
+    pending.pause = pending.pause || src.pause;
   }
 
   function frame(now) {
     requestAnimationFrame(frame);
     accumulator += Math.min((now - last) / 1000, MAX_FRAME);
     last = now;
-    const frameInput = input.take();
+    mergePending(input.take());
+    const frameInput = pending;
     if (frameInput.confirm) audio.unlock();
-    if (frameInput.pause && screen === SCREEN_PLAY) screen = SCREEN_PAUSED;
-    else if (frameInput.pause && screen === SCREEN_PAUSED) screen = SCREEN_PLAY;
+    if (frameInput.pause && screen === SCREEN_PLAY) { screen = SCREEN_PAUSED; frameInput.pause = false; }
+    else if (frameInput.pause && screen === SCREEN_PAUSED) { screen = SCREEN_PLAY; frameInput.pause = false; }
     if ((frameInput.confirm || frameInput.action) && (screen === SCREEN_TITLE || screen === SCREEN_OVER || screen === SCREEN_WON)) {
       startGame();
       accumulator = 0;
+      frameInput.confirm = false; frameInput.action = false;
     }
     if (screen === SCREEN_PLAY) {
       const substeps = world.state.player.sleeping ? 8 : 1;
+      let edgesLive = true;
       while (accumulator >= STEP) {
         accumulator -= STEP;
+        const tickInput = edgesLive ? frameInput : { ...frameInput, ...IDLE_EDGES };
+        edgesLive = false;
         for (let k = 0; k < substeps; k += 1) {
-          const events = world.step(STEP, k === 0 ? frameInput : { ...frameInput, action: false, swing: false, eat: false, build: -1, craftToggle: false, recipeDelta: 0 });
+          const events = world.step(STEP, k === 0 ? tickInput : { ...tickInput, action: false, swing: false, eat: false, build: -1, craftToggle: false, recipeDelta: 0 });
           if (events & EV_PICKUP) audio.pickup();
           if (events & EV_BUILD) audio.build();
           if (events & EV_HIT) { audio.hit(); announce('Hurt! Watch your health.'); }
@@ -82,6 +111,7 @@ function runGame() {
         }
         if (screen !== SCREEN_PLAY) { accumulator = 0; break; }
       }
+      if (!edgesLive) Object.assign(frameInput, IDLE_EDGES); // spent by the first tick
     } else accumulator = 0;
     renderer.draw(world.state, screen);
   }

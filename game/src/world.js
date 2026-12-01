@@ -3,7 +3,7 @@
 // step() takes a plain input object, so the live game, the scripted playtest
 // and the screenshot scenes all drive exactly the same rules.
 
-import { WORLD, TIME, PLAYER, ITEMS } from './config.js';
+import { WORLD, TIME, PLAYER, ITEMS, SCORE } from './config.js';
 import { createWeather, stepWeather, phaseAt } from './weather.js';
 import { createVitals, stepVitals } from './vitals.js';
 import { createNodes, stepNodes, tryGather } from './gathering.js';
@@ -61,7 +61,8 @@ export function createWorld(seed) {
     banner: { text: '', sub: '', t: 0 },
     notice: { text: '', t: 0 },
     score: 0, gathered: 0, built: 0, drivenOff: 0, daysSurvived: 0,
-    craftOpen: false, recipeIndex: 0, ghost: null,
+    fx: null, camZoom: 1,
+    craftOpen: false, recipeIndex: 0,
     beaconLit: false, beaconBeam: 0,
     grade: '',
   };
@@ -92,7 +93,14 @@ export function createWorld(seed) {
     state.elapsed += dt;
     const wasDay = state.day;
     stepWeather(state, dt);
-    if (state.day !== wasDay) { state.daysSurvived = state.day - 1; state.score += 100; }
+    // Surviving a day pays only if the keeper actually lived it — gathering,
+    // building or driving a hound off. Zero input over a full cycle earns 0
+    // (v1 paid the day-rollover 100 to a keeper who never moved).
+    if (state.day !== wasDay) {
+      state.daysSurvived = state.day - 1;
+      if (state.gathered > 0 || state.built > 0 || state.drivenOff > 0) state.score += SCORE.day;
+    }
+    if (state.fx) { state.fx.t -= dt; if (state.fx.t <= 0) state.fx = null; }
 
     // Movement (not while sleeping).
     if (!p.sleeping) {

@@ -44,5 +44,7 @@ export const PALETTE = {
   pool: '#3f8ea6', wood: '#7a5230', woodDark: '#5d3d22', plaque: '#4a3520',
   text: '#f5ecd7', muted: '#cbbd97', ember: '#ff9c41', danger: '#e5534b',
   health: '#d95f4b', hunger: '#e0a83c', warmth: '#5aa7d6',
+  houndEye: '#ff3860', // the Dusk Hounds' signature colour — theirs alone
+  beaconLight: '#bfe3ff',
 };
 export const FONT = 'Georgia, "Times New Roman", serif';

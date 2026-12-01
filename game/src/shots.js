@@ -24,19 +24,20 @@ function createPilot(state) {
     { t: 'obtain', item: 'fish', n: 1 }, { t: 'cook' },
     { t: 'obtain', item: 'stone', n: 3 }, { t: 'obtain', item: 'wood', n: 6 }, { t: 'obtain', item: 'frond', n: 4 },
     { t: 'sleepUntil', day: 2 },
-    // Day 2: stock for spear + beacon, cook, then the day plays out by phase.
-    { t: 'obtain', item: 'wood', n: 11 }, { t: 'obtain', item: 'stone', n: 5 }, { t: 'obtain', item: 'frond', n: 4 },
+    // Day 2: stock for spear + beacon + the second (dusk) campfire, cook,
+    // then the day plays out by phase.
+    { t: 'obtain', item: 'wood', n: 14 }, { t: 'obtain', item: 'stone', n: 7 }, { t: 'obtain', item: 'frond', n: 4 },
     { t: 'build', r: 2 },
     { t: 'obtain', item: 'fish', n: 2 }, { t: 'cook' }, { t: 'cook' },
     { t: 'feed' }, { t: 'feed' },
     { t: 'obtain', item: 'berry', n: 3 },
     { t: 'phase', phase: 'day' },       // cover gather happens via interrupt below
-    { t: 'phase', phase: 'dusk' },      // craft/ghost interrupt at dusk
+    { t: 'phase', phase: 'dusk' },      // craft interrupt at dusk (real second build)
     { t: 'phase', phase: 'night' },     // fire defence via interrupt
     { t: 'repair' },
   ];
   let idx = 0;
-  const flags = { cover: false, ghost: false, cookedAt: -1 };
+  const flags = { cover: false, cookedAt: -1 };
 
   function moveToward(input, x, y, stop = 30) {
     const dx = x - state.player.x, dy = y - state.player.y;
@@ -67,34 +68,45 @@ function createPilot(state) {
     // Phase interrupts (the screenshot beats), in priority order.
     if (state.day === 2 && phaseAt(state.tod) === 'night') {
       if (state.craftOpen) state.craftOpen = false;
-      if (state.ghost) state.ghost = null;
       const f = fire();
       if (f) {
+        // Boundary encounter (v2) takes priority over holding the fire:
+        // step OUT to the firelight's edge to meet the nearest hound, face
+        // it and swing — the capture predicate only fires on a verified hit
+        // or refuel banner, so this must actually connect.
+        let hound = null, hd = 1e9;
+        for (const h of state.hounds) { if (h.state === 'flee') continue; const d = dist(p, h); if (d < hd) { hd = d; hound = h; } }
+        if (hound && hd < 200) {
+          if (hd > 62) { input.mx = (hound.x - p.x) / hd; input.my = (hound.y - p.y) / hd; }
+          else { input.mx = (hound.x - p.x) / hd * 0.01; input.my = (hound.y - p.y) / hd * 0.01; input.swing = true; }
+          return input;
+        }
         if (!moveToward(input, f.x, f.y, 52)) return input;
         // Keep the fire alive through the squall: feed it before it dies.
         if (f.fuel < 45 && state.inv.wood > 1) { input.action = true; return input; }
-        let hound = null, hd = 1e9;
-        for (const h of state.hounds) { const d = dist(p, h); if (d < hd) { hd = d; hound = h; } }
-        if (hound && hd < 95) { input.mx = (hound.x - p.x) / hd * 0.2; input.my = (hound.y - p.y) / hd * 0.2; if (hd < 72) input.swing = true; }
         return input;
       }
     }
     if (state.day === 2 && phaseAt(state.tod) === 'dusk') {
-      if (!flags.ghost) {
-        state.craftOpen = true; state.recipeIndex = 0;
-        state.ghost = { type: 'campfire', x: p.x + 210, y: p.y - 74 };
-        flags.ghost = true;
-      }
-      // Frame the shot: ease toward the nearest silhouette until it sits
-      // in open view (not under the HUD plaques), then hold still. The
-      // placement ghost tracks the keeper until the frame settles.
+      // Dusk beat (v2): no ghost preview — the keeper BUILDS a real second
+      // campfire on the hound approach line, through the same build input
+      // a player uses, while the craft strip stays open behind the action.
+      state.craftOpen = true; state.recipeIndex = 0;
       let hound = null, hd = 1e9;
       for (const h of state.hounds) { const d = dist(p, h); if (d < hd) { hd = d; hound = h; } }
+      const fires = state.structures.filter((s) => s.type === 'campfire');
+      if (fires.length < 2 && hound) {
+        // Face the nearest silhouette; tryBuild places 44 units that way.
+        input.mx = (hound.x - p.x) / hd; input.my = (hound.y - p.y) / hd;
+        if (canAfford(state, RECIPES[0].cost)) input.build = 0;
+        return input;
+      }
+      // Frame the shot: ease toward the nearest silhouette until it sits
+      // in open view (not under the HUD plaques), then hold still.
       if (hound) {
         const sx = hound.x - p.x, sy = hound.y - p.y;
-        if (sy < -235) input.my = -0.55; else if (sy > 235) input.my = 0.55;
-        if (sx < -490) input.mx = -0.55; else if (sx > 490) input.mx = 0.55;
-        if (input.mx !== 0 || input.my !== 0) state.ghost = { type: 'campfire', x: p.x + 210, y: p.y - 74 };
+        if (sy < -200) input.my = -0.55; else if (sy > 200) input.my = 0.55;
+        if (sx < -420) input.mx = -0.55; else if (sx > 420) input.mx = 0.55;
       }
       return input;
     }
@@ -109,7 +121,6 @@ function createPilot(state) {
     }
     if (state.day >= 3) {
       if (state.craftOpen) state.craftOpen = false;
-      if (state.ghost) state.ghost = null;
       // Top up any beacon material the night's fire ate, then go and repair.
       const missing = Object.entries({ wood: 6, stone: 4, frond: 3 }).find(([k, n]) => state.inv[k] < n);
       if (missing) {
@@ -183,12 +194,20 @@ function createPilot(state) {
 
 const SCENES = {
   cover: (s) => s.day === 2 && s.tod >= 72 && s.tod <= 98 && s.banner.t > 0.4 && s.banner.text === '+BERRIES'
-    && s.structures.length >= 2 && s.crabs.some((c) => Math.hypot(c.x - s.player.x, c.y - s.player.y) < 640),
-  craft: (s) => s.day === 2 && phaseAt(s.tod) === 'dusk' && s.craftOpen && !!s.ghost
-    && s.hounds.some((h) => { const sx = h.x - s.player.x, sy = h.y - s.player.y; return Math.abs(sx) < 520 && sy > -245 && sy < 260 && !(sy < -190 && Math.abs(sx) <= 200); }),
-  night: (s) => s.day === 2 && phaseAt(s.tod) === 'night' && s.tod >= 122 && s.weather.rain > 0.35 && s.hounds.length >= 2 && s.hasSpear,
+    && s.structures.length >= 2 && s.crabs.some((c) => Math.hypot(c.x - s.player.x, c.y - s.player.y) < 320),
+  // v2: a COMPLETED second campfire in the frame, not a ghost preview.
+  craft: (s) => s.day === 2 && phaseAt(s.tod) === 'dusk' && s.craftOpen
+    && s.structures.filter((x) => x.type === 'campfire').length >= 2
+    && s.hounds.some((h) => { const sx = h.x - s.player.x, sy = h.y - s.player.y; return Math.abs(sx) < 460 && sy > -210 && sy < 230 && !(sy < -160 && Math.abs(sx) <= 210); }),
+  // v2: a REAL boundary encounter — a verified spear hit / drive-off /
+  // emergency refuel banner still on screen, hound at the perimeter.
+  night: (s) => s.day === 2 && phaseAt(s.tod) === 'night' && s.tod >= 118 && s.weather.rain > 0.35 && s.hounds.length >= 2 && s.hasSpear
+    && s.banner.t > 0.9 && ['SPEAR HIT', 'HOUND DRIVEN OFF', 'FIRE FED', 'FIRE LIT AGAIN'].includes(s.banner.text)
+    && s.hounds.some((h) => Math.hypot(h.x - s.player.x, h.y - s.player.y) < 190),
   dawn: (s) => s.beaconLit,
 };
+
+const ZOOM = { cover: 1.35, craft: 1.2, night: 1.3, dawn: 0.62 };
 
 /** Run the canonical run until the named scene's moment; return the screen to draw. */
 export function stageShot(name, world) {
@@ -201,6 +220,7 @@ export function stageShot(name, world) {
     if (pred(state)) break;
     if (state.screen !== 'play' && name !== 'dawn') break;
   }
+  state.camZoom = ZOOM[name] || 1;
   if (name === 'dawn') return { screen: SCREEN_WON, met: !!state.beaconLit };
   return { screen: SCREEN_PLAY, met: !!pred(state) };
 }

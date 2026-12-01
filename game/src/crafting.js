@@ -39,7 +39,9 @@ export function tryBuild(state, recipeIndex) {
     state.bannerFn('SPEAR CRAFTED', 'Space to swing. Hounds think twice now.');
   } else {
     const x = p.x + p.fx * 44, y = p.y + p.fy * 44;
-    state.structures.push({ type: recipe.id, x, y, fuel: recipe.id === 'campfire' ? 55 : 0, flicker: Math.random() * 9 });
+    // Flicker phase comes from the world's seeded stream, never Math.random:
+    // the same seed must render the same fire, pixel for pixel.
+    state.structures.push({ type: recipe.id, x, y, fuel: recipe.id === 'campfire' ? 55 : 0, flicker: (state.random ? state.random() : 0.5) * 9 });
     state.bannerFn(recipe.id === 'campfire' ? 'CAMPFIRE BUILT' : 'SHELTER BUILT', recipe.hint);
   }
   state.built += 1;
